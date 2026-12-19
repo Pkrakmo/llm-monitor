@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-label="Cute AI anime avatar">
+  <defs>
+    <linearGradient id="dfBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#efe5ff"/>
+      <stop offset="0.55" stop-color="#c9b4ff"/>
+      <stop offset="1" stop-color="#7d5cff"/>
+    </linearGradient>
+    <linearGradient id="dfHair" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c5b1ff"/>
+      <stop offset="1" stop-color="#6f51db"/>
+    </linearGradient>
+    <linearGradient id="dfHoodie" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3f3470"/>
+      <stop offset="1" stop-color="#211b40"/>
+    </linearGradient>
+  </defs>
+  <rect width="160" height="160" rx="30" fill="url(#dfBg)"/>
+  <circle cx="80" cy="82" r="58" fill="#ffffff" opacity="0.22"/>
+  <!-- back hair -->
+  <path d="M37 90 C30 55 48 27 80 27 C112 27 131 55 124 90 C128 109 121 126 111 135 L49 135 C39 126 32 109 37 90 Z" fill="url(#dfHair)"/>
+  <!-- hoodie -->
+  <path d="M28 160 C28 127 48 114 80 114 C112 114 132 127 132 160 Z" fill="url(#dfHoodie)"/>
+  <path d="M64 117 L80 137 L96 117 C91 115 85 114 80 114 C75 114 69 115 64 117 Z" fill="#d9cbff"/>
+  <!-- neck -->
+  <rect x="70" y="102" width="20" height="20" rx="9" fill="#f7c4ac"/>
+  <!-- face -->
+  <path d="M45 75 C45 49 59 37 80 37 C101 37 115 49 115 75 C115 99 100 116 80 116 C60 116 45 99 45 75 Z" fill="#ffe2cf"/>
+  <ellipse cx="45" cy="84" rx="6" ry="9" fill="#ffe2cf"/>
+  <ellipse cx="115" cy="84" rx="6" ry="9" fill="#ffe2cf"/>
+  <!-- side hair -->
+  <path d="M37 88 C33 59 48 34 80 34 C112 34 127 59 123 88 C121 105 116 120 108 130 C110 110 110 94 106 78 C94 64 62 62 50 80 C46 95 48 112 51 130 C42 120 38 105 37 88 Z" fill="url(#dfHair)"/>
+  <!-- bangs -->
+  <path d="M43 75 C45 43 61 30 80 30 C100 30 115 44 117 75 C108 60 99 57 91 59 C89 48 82 45 76 59 C66 52 54 59 43 75 Z" fill="#9278f0"/>
+  <!-- eyes -->
+  <ellipse cx="63" cy="83" rx="9.5" ry="12" fill="#2d2455"/>
+  <ellipse cx="97" cy="83" rx="9.5" ry="12" fill="#2d2455"/>
+  <ellipse cx="63" cy="86" rx="6" ry="7" fill="#9a80ff"/>
+  <ellipse cx="97" cy="86" rx="6" ry="7" fill="#9a80ff"/>
+  <circle cx="59.5" cy="78.5" r="3.4" fill="#ffffff"/>
+  <circle cx="93.5" cy="78.5" r="3.4" fill="#ffffff"/>
+  <circle cx="67" cy="89" r="1.7" fill="#ffffff" opacity="0.85"/>
+  <circle cx="101" cy="89" r="1.7" fill="#ffffff" opacity="0.85"/>
+  <path d="M53 69 Q63 65 73 69" stroke="#5a489f" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+  <path d="M87 69 Q97 65 107 69" stroke="#5a489f" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+  <ellipse cx="52" cy="97" rx="7" ry="3.5" fill="#ff9aae" opacity="0.45"/>
+  <ellipse cx="108" cy="97" rx="7" ry="3.5" fill="#ff9aae" opacity="0.45"/>
+  <path d="M75 101 Q80 106 85 101" stroke="#a64f63" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+  <!-- star clip -->
+  <path d="M112 39 l4 9 10 1 -7.5 6.5 2.3 9.7 -8.8 -5.2 -8.8 5.2 2.3 -9.7 -7.5 -6.5 10 -1 z" fill="#ffffff" stroke="#7d5cff" stroke-width="2" stroke-linejoin="round"/>
+</svg>

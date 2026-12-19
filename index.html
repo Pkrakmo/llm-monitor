@@ -1,0 +1,632 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f14">
+<title>LLM Monitor</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #121923;
+    --panel-2: #182231;
+    --border: #243246;
+    --text: #e6edf5;
+    --muted: #8a9bb0;
+    --accent: #57d6a1;
+    --accent-2: #69b7ff;
+    --warn: #f5c451;
+    --red: #ff6b6b;
+    --purple: #b38cff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.35;
+    padding: max(12px, env(safe-area-inset-top)) 10px max(20px, env(safe-area-inset-bottom));
+    max-width: 900px;
+    margin: 0 auto;
+  }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; padding: 0 2px; }
+  .live-dot {
+    width: 9px; height: 9px; border-radius: 50%; background: var(--muted);
+    display: inline-block; vertical-align: middle;
+  }
+  .live-dot.on { background: var(--accent); box-shadow: 0 0 10px var(--accent); animation: pulse 1.8s infinite; }
+  .live-dot.err { background: var(--red); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .conn { display: inline-flex; align-items: center; padding-left: 4px; }
+  .clock { text-align: center; font-variant-numeric: tabular-nums; }
+  .clock strong { display: block; font-size: clamp(13px, 4vw, 17px); }
+  .clock small { display: block; color: var(--muted); font-size: 11px; }
+  button.icon {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 10px; padding: 6px 9px; font-size: 11px; cursor: pointer;
+  }
+  button.icon:active { transform: translateY(1px); }
+
+  /* Cute model avatars replacing the metric tiles */
+  .avatar-row {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px; margin-bottom: 9px;
+  }
+  .model-card {
+    --tint: #b38cff;
+    --glow: rgba(179,140,255,.25);
+    position: relative; overflow: hidden; min-width: 0;
+    background: linear-gradient(180deg, #141d29, #10161f);
+    border: 1px solid var(--border); border-radius: 16px;
+    padding: 8px 5px 8px; text-align: center;
+  }
+  .model-card::before {
+    content: ""; position: absolute; inset: 0 0 auto 0; height: 78px;
+    background: radial-gradient(ellipse at 50% 0%, var(--glow), transparent 72%);
+    pointer-events: none;
+  }
+  .model-card[data-family="deepseek"] { --tint: #57b7ff; --glow: rgba(87,183,255,.32); }
+  .model-card[data-family="claude"] { --tint: #ff9d72; --glow: rgba(255,157,114,.32); }
+  .model-card[data-family="codex"] { --tint: #57d6a1; --glow: rgba(87,214,161,.30); }
+  .model-card.is-active { border-color: var(--tint); box-shadow: 0 0 18px var(--glow); }
+  .model-card.is-active .model-sub { color: var(--accent); }
+  .pet-stage {
+    position: relative; height: 98px; margin: 0 auto 2px;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .pet-stage::after {
+    content: ""; position: absolute; bottom: 5px; left: 50%; transform: translateX(-50%);
+    width: 62%; height: 10px;
+    background: radial-gradient(ellipse, rgba(0,0,0,.40), transparent 70%);
+    pointer-events: none; z-index: 0;
+  }
+  .pet-canvas {
+    position: relative; z-index: 1; height: 100%; width: auto; max-width: 100%;
+    filter: drop-shadow(0 3px 6px rgba(0,0,0,.28));
+  }
+  /* --- pet banter --- */
+  .pet-bubble {
+    position: absolute; top: 2px; left: 50%; z-index: 3; max-width: 94%;
+    transform: translate(-50%, 4px) scale(.9); opacity: 0;
+    background: #f4f1ea; color: #1a1f27; font-size: 9.5px; font-weight: 600; line-height: 1.2;
+    padding: 4px 7px; border-radius: 9px; pointer-events: none;
+    transition: opacity .25s ease, transform .25s ease;
+    white-space: normal; overflow-wrap: anywhere;
+  }
+  .pet-bubble::after {
+    content: ""; position: absolute; bottom: -4px; left: 50%; transform: translateX(-50%);
+    border: 4px solid transparent; border-bottom: 0; border-top-color: #f4f1ea;
+  }
+  .pet-bubble.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  .pet-crown {
+    position: absolute; top: 5px; right: 7px; z-index: 3; font-size: 15px;
+    opacity: 0; transform: rotate(-14deg) scale(.6); transition: opacity .4s, transform .4s;
+    filter: drop-shadow(0 1px 3px rgba(0,0,0,.5)); pointer-events: none;
+  }
+  .model-card.is-leader .pet-crown { opacity: 1; transform: rotate(14deg) scale(1); }
+  .pet-canvas.hop { animation: hop .5s cubic-bezier(.3,1.6,.5,1); }
+  @keyframes hop { 0%,100% { transform: translateY(0); } 40% { transform: translateY(-16px) rotate(-4deg); } 70% { transform: translateY(0) scaleY(.92); } }
+  .model-card { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  @media (prefers-reduced-motion: reduce) { .pet-canvas.hop { animation: none; } }
+  .model-name { font-size: 13px; font-weight: 700; letter-spacing: .01em; }
+  .model-tokens { font-size: 14px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; margin-top: 1px; }
+  .model-tokens span { font-size: 9.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .model-sub { font-size: 9.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .statline {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+    padding: 7px 10px; margin-bottom: 12px; color: var(--muted); font-size: 11px;
+    display: flex; flex-wrap: wrap; gap: 3px 12px; justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .statline b { color: var(--text); font-weight: 650; }
+  .statline .active-num { color: var(--accent); }
+
+  h2 {
+    font-size: 11px; text-transform: uppercase; letter-spacing: .09em; color: var(--muted);
+    margin: 0 0 6px 2px; display: flex; align-items: center; gap: 6px;
+  }
+  h2 .count { color: var(--text); opacity: .75; font-weight: 600; }
+
+  .session-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+    gap: 8px;
+    align-items: start;
+    margin-bottom: 14px;
+  }
+  @media (min-width: 700px) {
+    .session-grid {
+      grid-template-columns: repeat(var(--cols-wide, var(--cols, 1)), minmax(0, 1fr));
+      gap: 10px;
+    }
+  }
+  .session-grid[data-cols="1"] .card { padding: 11px 12px; }
+  .session-grid[data-cols="1"] .title { font-size: 15px; }
+
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    padding: 9px 9px 8px; min-width: 0; overflow: hidden;
+  }
+  .card.working {
+    border-color: #2e6f5c;
+    box-shadow: 0 0 0 1px rgba(87,214,161,.10), 0 0 18px rgba(87,214,161,.07);
+  }
+  .card-top { display: flex; align-items: flex-start; gap: 7px; min-width: 0; }
+  .mini-avatar {
+    width: 34px; height: 34px; border-radius: 10px; overflow: hidden; flex: none;
+    border: 1px solid var(--border); background: #0d131c;
+  }
+  .mini-avatar img { width: 100%; height: 100%; display: block; object-fit: cover; }
+  .title-wrap { flex: 1; min-width: 0; }
+  .title {
+    font-size: 12.5px; font-weight: 650; line-height: 1.25; word-break: break-word;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .meta {
+    color: var(--muted); font-size: 9.5px; margin-top: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .meta .status-working { color: var(--accent); font-weight: 650; }
+  .meta .sep { opacity: .55; margin: 0 2px; }
+
+  .activity {
+    margin-top: 7px; background: var(--panel-2); border: 1px solid var(--border);
+    border-radius: 9px; padding: 6px 7px; font-size: 11px; min-width: 0;
+  }
+  .activity .act-head { display: flex; align-items: center; gap: 5px; font-weight: 650; min-width: 0; }
+  .activity .act-head span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .act-icon { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; animation: pulse 1.2s infinite; }
+  .activity.thinking .act-icon { background: var(--purple); }
+  .activity.waiting .act-icon { background: var(--warn); }
+  .activity .act-detail {
+    color: var(--muted); font-size: 9.5px; line-height: 1.3; margin-top: 3px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-word;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .text-preview {
+    font-size: 11px; line-height: 1.35; margin-top: 7px; color: #c9d5e3; word-break: break-word;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .prompt-preview {
+    font-size: 10px; line-height: 1.3; color: var(--muted); margin-top: 5px; font-style: italic;
+    word-break: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .prompt-preview::before { content: "Prompt: "; font-style: normal; }
+  .stats {
+    display: flex; flex-wrap: wrap; gap: 3px 8px; color: var(--muted); font-size: 9.5px;
+    margin-top: 7px; font-variant-numeric: tabular-nums;
+  }
+  .stats b { color: #c9d5e3; font-weight: 600; }
+  .tools {
+    margin-top: 6px; border-top: 1px dashed var(--border); padding-top: 5px;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .tool-row { display: flex; gap: 5px; align-items: baseline; font-size: 9.5px; color: var(--muted); min-width: 0; }
+  .tool-name { color: var(--accent-2); font-weight: 650; white-space: nowrap; }
+  .tool-detail {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .empty {
+    grid-column: 1 / -1; color: var(--muted); text-align: center; padding: 16px 10px;
+    background: var(--panel); border: 1px dashed var(--border); border-radius: 12px; font-size: 12px;
+  }
+  .error-box { background: rgba(255,107,107,.12); border: 1px solid rgba(255,107,107,.4); color: #ffd0d0; padding: 9px 11px; border-radius: 12px; font-size: 12px; margin-bottom: 10px; display: none; }
+  .sleep-box {
+    display: none; text-align: center; margin-bottom: 10px; padding: 9px 11px; font-size: 13px; font-weight: 650;
+    background: rgba(105,183,255,.10); border: 1px solid rgba(105,183,255,.30); border-radius: 12px;
+  }
+  .sleep-box small { display: block; color: var(--muted); font-size: 11px; font-weight: 400; margin-top: 1px; }
+  .pet-zzz { display: none; position: absolute; top: 8px; right: 14%; z-index: 2; font-size: 20px; pointer-events: none; animation: snooze 3.2s ease-in-out infinite; }
+  @keyframes snooze { 50% { transform: translateY(-7px) scale(1.12); opacity: .6; } }
+  body.asleep .sleep-box, body.asleep .pet-zzz { display: block; }
+  body.asleep .pet-canvas { filter: brightness(.5) saturate(.6); }
+  body.asleep .live-dot { background: var(--accent-2); box-shadow: none; animation: none; }
+  @media (prefers-reduced-motion: reduce) { .pet-zzz { animation: none; } }
+  footer { color: var(--muted); font-size: 10px; text-align: center; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="conn"><span id="liveDot" class="live-dot" role="img" aria-label="Connection status"></span></span>
+  <div class="clock" aria-label="Oslo"><strong id="osloTime"></strong><small id="osloDate"></small></div>
+  <div class="clock" aria-label="New York"><strong id="nyTime"></strong><small id="nyDate"></small></div>
+  <button class="icon" id="fullBtn" type="button">Full</button>
+</header>
+
+<div id="errorBox" class="error-box"></div>
+
+<div id="sleepBox" class="sleep-box" role="status">😴 The AIs are sleeping<small id="sleepSince"></small></div>
+
+<section class="avatar-row" id="avatarRow" aria-label="Models today">
+  <div class="model-card" data-family="deepseek" data-state="idle"><span class="pet-crown" aria-hidden="true">👑</span><div class="pet-stage"><span class="pet-zzz" aria-hidden="true">💤</span><div class="pet-bubble" id="pet-bubble-deepseek" role="status"></div><canvas class="pet-canvas" data-pet="deepseek" width="384" height="416" aria-label="deepseek酱 animated pet"></canvas></div><div class="model-name">DeepSeek</div><div class="model-tokens" id="pet-tokens-deepseek">–</div><div class="model-sub" id="pet-sub-deepseek">loading</div></div>
+  <div class="model-card" data-family="claude" data-state="idle"><span class="pet-crown" aria-hidden="true">👑</span><div class="pet-stage"><span class="pet-zzz" aria-hidden="true">💤</span><div class="pet-bubble" id="pet-bubble-claude" role="status"></div><canvas class="pet-canvas" data-pet="claude" width="384" height="416" aria-label="Clawd animated pet"></canvas></div><div class="model-name">Claude</div><div class="model-tokens" id="pet-tokens-claude">–</div><div class="model-sub" id="pet-sub-claude">loading</div></div>
+  <div class="model-card" data-family="codex" data-state="idle"><span class="pet-crown" aria-hidden="true">👑</span><div class="pet-stage"><span class="pet-zzz" aria-hidden="true">💤</span><div class="pet-bubble" id="pet-bubble-codex" role="status"></div><canvas class="pet-canvas" data-pet="codex" width="384" height="416" aria-label="Codex animated pet"></canvas></div><div class="model-name">Codex</div><div class="model-tokens" id="pet-tokens-codex">–</div><div class="model-sub" id="pet-sub-codex">loading</div></div>
+</section>
+
+<div class="statline">
+  <span><b id="activeCount" class="active-num">0</b> active</span>
+  <span><b id="sessionsToday">0</b> sessions</span>
+  <span><b id="tokensToday">0</b> total tokens</span>
+  <span><b id="costToday">$0.00</b> today</span>
+</div>
+
+<h2>Active sessions <span class="count" id="activeCountLabel"></span></h2>
+<div id="activeSessions" class="session-grid" data-cols="1"><div class="empty">Loading…</div></div>
+
+<h2>Recent sessions <span class="count" id="idleCountLabel"></span></h2>
+<div id="idleSessions" class="session-grid" data-cols="2"></div>
+
+<footer>Local network only · OpenCode activity<br>Pets via Petdex.dev: deepseek酱 by fightingshine · Clawd by fecet · oiioi by carlhavingfun</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+function makeClock(id, timeZone, locale) {
+  const time = new Intl.DateTimeFormat(locale, {
+    timeZone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
+  });
+  const date = new Intl.DateTimeFormat('en-GB', {
+    timeZone, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric'
+  });
+  return now => {
+    $(id + 'Time').textContent = time.format(now);
+    $(id + 'Date').textContent = date.format(now);
+  };
+}
+const clocks = [makeClock('oslo', 'Europe/Oslo', 'en-GB'), makeClock('ny', 'America/New_York', 'en-US')];
+function updateClocks() {
+  const now = new Date();
+  clocks.forEach(render => render(now));
+  setTimeout(updateClocks, 60000 - now.getTime() % 60000);
+}
+updateClocks();
+const fmt = (n) => {
+  n = Number(n) || 0;
+  if (n >= 1e9) return (n / 1e9).toFixed(2).replace(/\.?0+$/, '') + 'B';
+  if (n >= 1e6) return (n / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'k';
+  return String(n);
+};
+const fmtCost = (n) => '$' + (Number(n) || 0).toFixed(2);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ago = (ms) => {
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  if (s < 60) return s + 's ago';
+  const m = Math.round(s / 60);
+  if (m < 60) return m + 'm ago';
+  const h = Math.round(m / 60);
+  if (h < 24) return h + 'h ago';
+  return Math.round(h / 24) + 'd ago';
+};
+const AVATARS = ['deepseek', 'claude', 'codex'];
+const AVATAR_FILES = {
+  deepseek: '/avatars/mini-deepseek.png',
+  claude: '/avatars/mini-clawd.png',
+  codex: '/avatars/mini-oiioi.png',
+  default: '/avatars/default.svg',
+};
+const avatarSrc = (family) => AVATAR_FILES[family] || AVATAR_FILES.default;
+
+// Petdex spritesheets: 8 columns, 192x208 frames (v2 sheets add two extra rows).
+const PET_DEFS = {
+  deepseek: {
+    sheet: '/pets/deepseek.webp',
+    emoji: '🐳',
+    idle: { row: 0, frames: 6, fps: 5.5 },
+    working: { row: 7, frames: 6, fps: 8 },
+    phase: 0,
+  },
+  claude: {
+    sheet: '/pets/clawd.webp',
+    emoji: '🦀',
+    idle: { row: 0, frames: 6, fps: 5.5 },
+    working: { row: 7, frames: 6, fps: 8 },
+    phase: 1,
+  },
+  codex: {
+    sheet: '/pets/oiioi.webp',
+    emoji: '🐈',
+    idle: { row: 0, frames: 6, fps: 5.5 },
+    working: { row: 7, frames: 6, fps: 11 },
+    phase: 2,
+  },
+};
+const SLEEP_FPS = 1.2;
+let asleep = false;
+const petImages = {};
+const petStates = { deepseek: 'idle', claude: 'idle', codex: 'idle' };
+for (const family of AVATARS) {
+  const img = new Image();
+  img.src = PET_DEFS[family].sheet;
+  petImages[family] = img;
+}
+
+function renderModels(models) {
+  const list = models || [];
+  for (const family of AVATARS) {
+    const m = list.find((x) => x.id === family) || { id: family, name: family[0].toUpperCase() + family.slice(1), tokens: 0, calls: 0, active_sessions: 0 };
+    const card = document.querySelector(`.model-card[data-family="${family}"]`);
+    if (!card) continue;
+    const active = Number(m.active_sessions || 0);
+    const state = active > 0 ? 'working' : 'idle';
+    petStates[family] = state;
+    card.dataset.state = state;
+    card.classList.toggle('is-active', active > 0);
+    const tokensEl = $('pet-tokens-' + family);
+    if (tokensEl) tokensEl.innerHTML = `${fmt(m.tokens)} <span>tok</span>`;
+    const subEl = $('pet-sub-' + family);
+    if (subEl) {
+      let sub;
+      if (asleep) sub = 'sleeping';
+      else if (active > 0) sub = active === 1 ? 'working now' : active + ' active now';
+      else sub = m.calls ? fmt(m.calls) + (m.calls === 1 ? ' call today' : ' calls today') : 'resting today';
+      subEl.textContent = sub;
+    }
+  }
+}
+
+// --- pet banter: bubbles on state changes, idle chatter, a crown for today's token leader ---
+const PET_NAMES = { deepseek: 'DeepSeek', claude: 'Clawd', codex: 'Codex' };
+const LINES = {
+  start: {
+    deepseek: ['On it!', 'Reasoning engaged.', 'Let me think… a lot.'],
+    claude: ['Happy to help!', 'Ooh, a task!', 'Claws out. 🦀'],
+    codex: ['oiia oiia', 'spin up!', '*spins menacingly*'],
+  },
+  done: {
+    deepseek: ['Done ✨', 'Thought about it. Fixed it.', 'Nap time.'],
+    claude: ['All done!', 'Hope that helps 😊', 'Tests pass? Tests pass.'],
+    codex: ['oiia… done', '*stops spinning*', 'shipped 🐈'],
+  },
+  idle: {
+    deepseek: ['zzz…', 'Any prompts? Anyone?', 'Counting tokens for fun.'],
+    claude: ['*polishes claws*', 'Is it a good time to refactor?', 'zzz… merge conflict… zzz'],
+    codex: ['oiia?', '*licks paw*', '…spin?'],
+  },
+  sleep: {
+    deepseek: ['zzz…', '*dreams in tokens*'],
+    claude: ['zzz… 🦀', 'zzz… merge conflict… zzz'],
+    codex: ['oiia… zzz', '*purrs*'],
+  },
+  cheer: [
+    'Go {x}, go!', '{x} is cooking 🔥', 'Look at {x} go.', 'Don\'t break prod, {x}.',
+    '{x}, save some tokens for us!',
+  ],
+  leader: ['👑 bow before me', 'Token champion today.', 'Who\'s counting? (me)'],
+  tap: {
+    deepseek: ['Hey!', 'Boop received.', 'That tickles.', 'I was thinking!'],
+    claude: ['Hi there!', '*clicks claws happily*', 'Need something?', '🦀'],
+    codex: ['OIIA OIIA', 'mrrp', '*spins faster*', '>:3'],
+  },
+};
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const bubbleTimers = {};
+let lastBanter = 0;
+let prevStates = null;
+let lastModels = [];
+let lastSessions = [];
+
+function say(family, text, ms = 4200) {
+  const el = $('pet-bubble-' + family);
+  if (!el || !text) return;
+  el.textContent = text;
+  el.classList.add('show');
+  clearTimeout(bubbleTimers[family]);
+  bubbleTimers[family] = setTimeout(() => el.classList.remove('show'), ms);
+  lastBanter = Date.now();
+}
+
+function workLine(family) {
+  const s = lastSessions.find((x) => x.status === 'working' && x.avatar === family);
+  const label = s && s.activity && s.activity.label;
+  if (!label) return null;
+  if (/^Running (\w+)/.test(label)) {
+    const tool = label.replace('Running ', '');
+    return pick([`${tool} go brrr`, `Running ${tool}…`, `${tool}, ${tool}, ${tool}…`, `Trust me, ${tool} is fine.`]);
+  }
+  if (label === 'Thinking') return pick(['Hmm…', '🤔', 'Big think.']);
+  if (label === 'Writing response') return pick(['Typing…', 'Writing an essay…', 'Almost there…']);
+  return pick(['Working…', 'Busy busy.']);
+}
+
+function banter(models) {
+  lastModels = models || [];
+  const states = Object.fromEntries(AVATARS.map((f) => [f, petStates[f]]));
+
+  // Crown for today's token leader.
+  let leader = null, best = 0;
+  for (const m of lastModels) if ((m.tokens || 0) > best) { best = m.tokens; leader = m.id; }
+  for (const f of AVATARS) {
+    const card = document.querySelector(`.model-card[data-family="${f}"]`);
+    if (card) card.classList.toggle('is-leader', f === leader);
+  }
+
+  if (asleep) {
+    prevStates = null; // no "done!" or "on it!" lines around a nap
+    if (Date.now() - lastBanter < 30000 + Math.random() * 20000) return;
+    const f = pick(AVATARS);
+    say(f, pick(LINES.sleep[f]));
+    return;
+  }
+
+  if (prevStates) {
+    for (const f of AVATARS) {
+      if (prevStates[f] === 'idle' && states[f] === 'working') say(f, pick(LINES.start[f]));
+      else if (prevStates[f] === 'working' && states[f] === 'idle') say(f, pick(LINES.done[f]));
+    }
+  }
+  prevStates = states;
+
+  // Occasional chatter: every ~30–50 s somebody says something.
+  if (Date.now() - lastBanter < 30000 + Math.random() * 20000) return;
+  const working = AVATARS.filter((f) => states[f] === 'working');
+  const idle = AVATARS.filter((f) => states[f] !== 'working');
+  const roll = Math.random();
+  if (working.length && idle.length && roll < 0.4) {
+    say(pick(idle), pick(LINES.cheer).replace('{x}', PET_NAMES[pick(working)]));
+  } else if (working.length && roll < 0.8) {
+    const f = pick(working);
+    say(f, workLine(f) || pick(LINES.start[f]));
+  } else if (leader && roll < 0.9) {
+    say(leader, pick(LINES.leader));
+  } else if (idle.length) {
+    const f = pick(idle);
+    say(f, pick(LINES.idle[f]));
+  }
+}
+
+for (const f of AVATARS) {
+  const card = document.querySelector(`.model-card[data-family="${f}"]`);
+  if (!card) continue;
+  card.addEventListener('click', () => {
+    const canvas = card.querySelector('.pet-canvas');
+    canvas.classList.remove('hop');
+    void canvas.offsetWidth; // restart the animation
+    canvas.classList.add('hop');
+    say(f, asleep ? pick(['5 more minutes…', 'shh… 😴', 'zzz… huh?']) : pick(LINES.tap[f]), 2600);
+  });
+}
+
+let lastPetDraw = 0;
+function animatePets(ts) {
+  requestAnimationFrame(animatePets);
+  if (ts - lastPetDraw < 65) return;
+  lastPetDraw = ts;
+  for (const family of AVATARS) {
+    const def = PET_DEFS[family];
+    const img = petImages[family];
+    if (!img || !img.complete) continue;
+    const canvas = document.querySelector(`canvas[data-pet="${family}"]`);
+    if (!canvas) continue;
+    const ctx = canvas.getContext('2d');
+    const anim = def[petStates[family]] || def.idle;
+    if (!img.naturalWidth) { // spritesheet not installed: bob an emoji instead
+      const speed = asleep ? 1 : petStates[family] === 'working' ? 8 : 2.5;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.font = '210px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(def.emoji, canvas.width / 2, canvas.height / 2 + 30 + Math.sin(ts / 1000 * speed + def.phase) * 14);
+      continue;
+    }
+    const idx = Math.floor((ts / 1000) * (asleep ? SLEEP_FPS : anim.fps) + (def.phase || 0)) % anim.frames;
+    const sx = ((anim.col || 0) + idx) * 192;
+    const sy = anim.row * 208;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, sx, sy, 192, 208, 0, 0, canvas.width, canvas.height);
+  }
+}
+requestAnimationFrame(animatePets);
+
+function renderSessionCard(s) {
+  const working = s.status === 'working';
+  const titlePrefix = s.parent_id ? '↳ ' : '';
+  const modelLabel = s.model?.label || 'unknown model';
+  const tokens = s.tokens || {};
+  const parts = [];
+  parts.push(`<div class="card ${working ? 'working' : 'idle'}">`);
+  parts.push(`<div class="card-top">
+    <div class="mini-avatar"><img src="${avatarSrc(s.avatar)}" alt="" onerror="this.onerror=null;this.src='/avatars/default.svg'"></div>
+    <div class="title-wrap">
+      <div class="title">${esc(titlePrefix + s.title)}</div>
+      <div class="meta">${working ? '<span class="status-working">working</span><span class="sep">·</span>' : ''}${esc(s.project || '')}<span class="sep">·</span>${esc(modelLabel)}<span class="sep">·</span>${ago(s.updated_at)}</div>
+    </div>
+  </div>`);
+  if (working && s.activity) {
+    const cls = s.activity.kind === 'thinking' || s.activity.kind === 'compacting' ? 'thinking' : (s.activity.kind === 'waiting' ? 'waiting' : '');
+    parts.push(`<div class="activity ${cls}">
+      <div class="act-head"><span class="act-icon"></span><span>${esc(s.activity.label)}</span></div>
+      ${s.activity.detail ? `<div class="act-detail">${esc(s.activity.detail)}</div>` : ''}
+    </div>`);
+  }
+  if (s.latest_text) parts.push(`<div class="text-preview">${esc(s.latest_text)}</div>`);
+  if (s.latest_prompt) parts.push(`<div class="prompt-preview">${esc(s.latest_prompt)}</div>`);
+  const statBits = [`<span>in <b>${fmt(tokens.input)}</b></span>`, `<span>out <b>${fmt(tokens.output)}</b></span>`];
+  if (tokens.reasoning) statBits.push(`<span>reason <b>${fmt(tokens.reasoning)}</b></span>`);
+  if (tokens.cache_read) statBits.push(`<span>cache <b>${fmt(tokens.cache_read)}</b></span>`);
+  if (s.turn_tps) statBits.push(`<span><b>${s.turn_tps}</b> tok/s</span>`);
+  parts.push(`<div class="stats">${statBits.join('')}</div>`);
+  if (s.recent_tools && s.recent_tools.length) {
+    parts.push('<div class="tools">');
+    for (const t of s.recent_tools.slice(0, 2)) {
+      parts.push(`<div class="tool-row"><span class="tool-name">${t.status === 'running' ? '● ' : ''}${esc(t.name)}</span><span class="tool-detail">${esc(t.detail || t.status || '')}</span></div>`);
+    }
+    parts.push('</div>');
+  }
+  parts.push('</div>');
+  return parts.join('');
+}
+
+function renderGrid(el, sessions, emptyText, maxPhone, maxWide) {
+  const cols = Math.max(1, Math.min(sessions.length || 1, maxPhone));
+  const wide = Math.max(1, Math.min(sessions.length || 1, maxWide));
+  el.style.setProperty('--cols', cols);
+  el.style.setProperty('--cols-wide', wide);
+  el.dataset.cols = String(cols);
+  el.innerHTML = sessions.length
+    ? sessions.map(renderSessionCard).join('')
+    : `<div class="empty">${esc(emptyText)}</div>`;
+}
+
+function render(data) {
+  let sum = data.summary || {};
+  asleep = !!data.asleep;
+  document.body.classList.toggle('asleep', asleep);
+  if (asleep) {
+    $('sleepSince').textContent = data.last_seen ? 'Workstation last seen ' + ago(data.last_seen) : 'Waiting for the workstation to connect';
+    // Past midnight the last snapshot's "today" totals belong to an earlier day.
+    if (!data.generated_at || new Date(data.generated_at).toDateString() !== new Date().toDateString()) sum = {};
+  }
+  const sessions = data.sessions || [];
+  const active = sessions.filter((s) => s.status === 'working');
+  const idle = sessions.filter((s) => s.status !== 'working');
+
+  renderModels(sum.models || []);
+  lastSessions = data.sessions || [];
+  try { banter(sum.models || []); } catch (_) {}
+  $('activeCount').textContent = sum.active_sessions ?? active.length;
+  $('sessionsToday').textContent = sum.sessions_today ?? 0;
+  $('tokensToday').textContent = fmt(sum.tokens_today);
+  $('costToday').textContent = fmtCost(sum.cost_today);
+  $('activeCountLabel').textContent = active.length ? `(${active.length})` : '';
+  $('idleCountLabel').textContent = idle.length ? `(${idle.length})` : '';
+
+  renderGrid($('activeSessions'), active, asleep ? 'Everyone is asleep 😴' : 'No active sessions — all quiet', 2, 3);
+  renderGrid($('idleSessions'), idle, 'No recent sessions', 2, 3);
+}
+
+let timer = null;
+
+async function poll() {
+  clearTimeout(timer);
+  try {
+    const res = await fetch('/api/status', { cache: 'no-store' });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
+    render(data);
+    $('liveDot').className = 'live-dot on';
+    $('errorBox').style.display = 'none';
+    const active = (data.sessions || []).some((s) => s.status === 'working');
+    timer = setTimeout(poll, active ? 1200 : 3000);
+  } catch (err) {
+    $('liveDot').className = 'live-dot err';
+    $('errorBox').style.display = 'block';
+    $('errorBox').textContent = 'Cannot reach monitor: ' + err.message;
+    timer = setTimeout(poll, 3000);
+  }
+}
+
+$('fullBtn').addEventListener('click', async () => {
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+    else await document.exitFullscreen();
+  } catch (_) {}
+  if (navigator.wakeLock && document.fullscreenElement) {
+    try { await navigator.wakeLock.request('screen'); } catch (_) {}
+  }
+});
+
+poll();
+</script>
+</body>
+</html>

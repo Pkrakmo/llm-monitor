@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Secrets, private setup and runtime data
+deploy/local/
+*.token
+.env
+*.env
+last.json
+*.db
+*.db-*
+*.jsonl
+*.log
+
+# Third-party pet artwork: not ours to redistribute (see pets/CREDITS.md)
+pets/*
+!pets/CREDITS.md
+avatars/mini-*.png

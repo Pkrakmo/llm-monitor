@@ -1,0 +1,15 @@
+# Workstation: copy to ~/.config/systemd/user/ and set LLM_MONITOR_HUB.
+[Unit]
+Description=LLM Monitor collector (pushes status to the hub)
+
+[Service]
+WorkingDirectory=%h/llm-monitor
+ExecStart=/usr/bin/python3 %h/llm-monitor/collector.py
+Environment=LLM_MONITOR_HUB=http://your-server:8787
+# Same token as on the hub
+Environment=LLM_MONITOR_TOKEN_FILE=%h/.config/llm-monitor.token
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

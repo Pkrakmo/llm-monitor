@@ -1,0 +1,27 @@
+# Hub on the always-on server. Run from this directory:
+#   docker compose up -d
+# In Portainer's web editor, use absolute paths for the volumes.
+services:
+  hub:
+    image: python:3.13-alpine
+    container_name: llm-monitor
+    command: ["python3", "/app/hub.py"]
+    user: "1000:1000"  # must be able to read the token and write ./local/state
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    ports:
+      # No login on the page: never forward this port to the internet.
+      - "0.0.0.0:8787:8787"
+    environment:
+      LLM_MONITOR_BIND: "0.0.0.0"
+      LLM_MONITOR_PORT: "8787"
+      LLM_MONITOR_TOKEN_FILE: /run/llm-monitor.token
+      LLM_MONITOR_STATE: /state/last.json
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ..:/app:ro
+      - ./local/llm-monitor.token:/run/llm-monitor.token:ro
+      - ./local/state:/state
