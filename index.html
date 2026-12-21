@@ -120,6 +120,13 @@
   }
   .statline b { color: var(--text); font-weight: 650; }
   .statline .active-num { color: var(--accent); }
+  .ds-hours {
+    margin: -6px 0 12px; text-align: center; font-size: 11px; color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .ds-hours b { color: var(--text); font-weight: 650; }
+  .ds-hours .off { color: var(--accent); }
+  .ds-hours .peak { color: var(--warn); }
 
   h2 {
     font-size: 11px; text-transform: uppercase; letter-spacing: .09em; color: var(--muted);
@@ -251,6 +258,8 @@
   <span><b id="costToday">$0.00</b> today</span>
 </div>
 
+<div class="ds-hours" id="dsHours" title="DeepSeek API: off-peak is half price. Peak is 01:00–04:00 and 06:00–10:00 UTC, Mon–Fri. Weekends and Chinese public holidays are off-peak all day (holidays are not shown here)."></div>
+
 <h2>Active sessions <span class="count" id="activeCountLabel"></span></h2>
 <div id="activeSessions" class="session-grid" data-cols="1"><div class="empty">Loading…</div></div>
 
@@ -274,9 +283,46 @@ function makeClock(id, timeZone, locale) {
   };
 }
 const clocks = [makeClock('oslo', 'Europe/Oslo', 'en-GB'), makeClock('ny', 'America/New_York', 'en-US')];
+// DeepSeek API pricing: peak 01–04 and 06–10 UTC, Mon–Fri; all else off-peak (half price).
+// Chinese public holidays are also off-peak; they are not modelled here.
+const DS_PEAK_UTC = [[1, 4], [6, 10]];
+function dsIsPeak(d) {
+  const day = d.getUTCDay();
+  if (day === 0 || day === 6) return false;
+  const h = d.getUTCHours();
+  return DS_PEAK_UTC.some(([a, b]) => h >= a && h < b);
+}
+function dsNextChange(now) {
+  const peak = dsIsPeak(now);
+  const t = new Date(now);
+  t.setUTCMinutes(0, 0, 0);
+  for (let i = 0; i < 24 * 8; i++) {
+    t.setUTCHours(t.getUTCHours() + 1);
+    if (dsIsPeak(t) !== peak) return t;
+  }
+  return null;
+}
+const dsTime = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const dsDayTime = new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+function updateDeepSeekHours(now) {
+  const el = $('dsHours');
+  if (!el) return;
+  const at = (h) => dsTime.format(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), h)));
+  const windows = DS_PEAK_UTC.map(([a, b]) => at(a) + '–' + at(b)).join(', ');
+  const peak = dsIsPeak(now);
+  const next = dsNextChange(now);
+  const sameDay = next && next.toDateString() === now.toDateString();
+  const when = next ? (sameDay ? dsTime : dsDayTime).format(next) : '';
+  const status = peak
+    ? `<b class="peak">DeepSeek peak</b> until ${when}`
+    : `<b class="off">DeepSeek off-peak</b> (½ price) until ${when}`;
+  el.innerHTML = `${status} · peak Mon–Fri ${windows}`;
+}
+
 function updateClocks() {
   const now = new Date();
   clocks.forEach(render => render(now));
+  updateDeepSeekHours(now);
   setTimeout(updateClocks, 60000 - now.getTime() % 60000);
 }
 updateClocks();
