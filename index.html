@@ -651,7 +651,9 @@ async function poll() {
     if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
     render(data);
     $('liveDot').className = 'live-dot on';
-    $('errorBox').style.display = 'none';
+    const warnings = Object.entries(data.tracker_errors || {});
+    $('errorBox').style.display = warnings.length ? 'block' : 'none';
+    $('errorBox').textContent = warnings.map(([name, error]) => name + ': ' + error).join(' · ');
     const active = (data.sessions || []).some((s) => s.status === 'working');
     timer = setTimeout(poll, active ? 1200 : 3000);
   } catch (err) {

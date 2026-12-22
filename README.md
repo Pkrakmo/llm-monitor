@@ -24,11 +24,12 @@ Open <http://127.0.0.1:8788>. The demo reads none of your data.
 
 ## What it reads
 
-Everything is read-only:
+All three trackers are optional and read-only. Missing sources are skipped silently.
+If a tracker fails, the dashboard shows its error alongside the other trackers’ data.
 
 | Tool | Source |
 | --- | --- |
-| OpenCode | `~/.local/share/opencode/opencode.db` (currently required) |
+| OpenCode | `~/.local/share/opencode/opencode.db` |
 | Claude Code | `~/.claude/projects` |
 | Codex CLI | `~/.codex/sessions` (files changed in the last 24 hours) |
 
@@ -96,6 +97,7 @@ is ignored by git, so keep your own token and settings there.
 | `LLM_MONITOR_TOKEN_FILE` or `LLM_MONITOR_TOKEN` | hub, collector | none; required |
 | `LLM_MONITOR_ASLEEP_AFTER` | hub | `20` seconds |
 | `LLM_MONITOR_STATE` | hub | `~/.local/state/llm-monitor/last.json` |
+| `LLM_MONITOR_DISABLE` | server, collector | none (comma-separated `opencode`, `claude`, `codex`, e.g. `LLM_MONITOR_DISABLE=opencode,codex`) |
 | `OPENCODE_DB` | server, collector | see [What it reads](#what-it-reads) |
 | `CLAUDE_PROJECTS_DIR` | server, collector | `~/.claude/projects` |
 | `CODEX_SESSIONS_DIR` | server, collector | `~/.codex/sessions` |

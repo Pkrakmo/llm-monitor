@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Small local-network dashboard for watching OpenCode/LLM activity.
 
-Serves a mobile-friendly page and a JSON status endpoint backed by the local
-OpenCode SQLite database. Binds to the LAN address only; no external calls.
+Serves a mobile-friendly page and a JSON status endpoint backed by local
+OpenCode, Claude Code and Codex CLI data. Binds to the LAN address only; no external calls.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import json
 import os
 import socket
 import sqlite3
-import sys
 import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 DB_PATH = os.environ.get(
     "OPENCODE_DB", str(Path.home() / ".local/share/opencode/opencode.db")
 )
+DISABLED = {name.strip().lower() for name in os.environ.get("LLM_MONITOR_DISABLE", "").split(",")}
 PORT = int(os.environ.get("LLM_MONITOR_PORT", "8787"))
 BIND = os.environ.get("LLM_MONITOR_BIND", "auto")
 HOME_DIR = str(Path.home()).rstrip("/")
@@ -141,30 +141,27 @@ def tool_summary(data: dict) -> dict:
     }
 
 
-def build_status() -> dict:
-    now = now_ms()
-    today_start = int(
-        datetime.now()
-        .replace(hour=0, minute=0, second=0, microsecond=0)
-        .timestamp()
-        * 1000
-    )
+def empty_snapshot():
+    today = {
+        "input": 0,
+        "output": 0,
+        "reasoning": 0,
+        "cache_read": 0,
+        "cache_write": 0,
+        "cost": 0.0,
+    }
+    today_sessions: set[str] = set()
+    model_stats = {
+        key: {"id": key, "calls": 0, "input": 0, "output": 0, "reasoning": 0, "cache_read": 0, "cache_write": 0, "cost": 0.0}
+        for key in ("deepseek", "claude", "codex")
+    }
+    return today, today_sessions, model_stats, []
+
+
+def opencode_snapshot(now, today_start):
+    today, today_sessions, model_stats, sessions = empty_snapshot()
     con = open_db()
     try:
-        # Aggregate token usage recorded today from assistant messages.
-        today = {
-            "input": 0,
-            "output": 0,
-            "reasoning": 0,
-            "cache_read": 0,
-            "cache_write": 0,
-            "cost": 0.0,
-        }
-        today_sessions: set[str] = set()
-        model_stats = {
-            key: {"id": key, "calls": 0, "input": 0, "output": 0, "reasoning": 0, "cache_read": 0, "cache_write": 0, "cost": 0.0}
-            for key in ("deepseek", "claude", "codex")
-        }
         for row in con.execute(
             "SELECT session_id, data FROM session_message "
             "WHERE type = 'assistant' AND time_created >= ?",
@@ -197,25 +194,6 @@ def build_status() -> dict:
             today["cost"] += cost
             bucket["cost"] += cost
 
-        transcript_sessions = []
-        for family, tracker in (("claude", CLAUDE_CODE), ("codex", CODEX_CLI)):
-            snapshot = tracker.snapshot(now, today_start)
-            for key, value in snapshot["stats"].items():
-                model_stats[family][key] += value
-                if key != "calls":
-                    today[key] += value
-            today_sessions |= snapshot["today_sessions"]
-            transcript_sessions.extend(snapshot["sessions"])
-
-        total_today = sum(today[k] for k in ("input", "output", "reasoning", "cache_read", "cache_write"))
-        model_cards = []
-        for key, label in (("deepseek", "DeepSeek"), ("claude", "Claude"), ("codex", "Codex")):
-            stat = model_stats[key]
-            stat["name"] = label
-            stat["tokens"] = sum(stat[k] for k in ("input", "output", "reasoning", "cache_read", "cache_write"))
-            stat["cost"] = round(stat["cost"], 4)
-            model_cards.append(stat)
-
         session_rows = con.execute(
             """
             SELECT id, parent_id, title, directory, cost, tokens_input, tokens_output,
@@ -231,8 +209,6 @@ def build_status() -> dict:
             (now - 24 * 60 * 60 * 1000, now - 10 * 60 * 1000),
         ).fetchall()
 
-        sessions = []
-        active_count = 0
         for s in session_rows:
             sid = s["id"]
             updated = int(s["time_updated"] or 0)
@@ -243,8 +219,6 @@ def build_status() -> dict:
             # the session is active when busy time is newer than idle time.
             is_busy = s["time_idle"] is None or busy_at > idle_at
             working = is_busy and recently_updated
-            if working:
-                active_count += 1
 
             # Latest message in the session (for streaming/completion state).
             latest_msg_row = con.execute(
@@ -372,37 +346,86 @@ def build_status() -> dict:
                 }
             )
 
-        sessions.extend(transcript_sessions)
-        sessions.sort(key=lambda x: (x["status"] == "working", x["updated_at"]), reverse=True)
-        sessions = sessions[:12]
-        active_count = sum(1 for x in sessions if x["status"] == "working")
-
-        active_by_family = {}
-        for session in sessions:
-            if session["status"] == "working":
-                fam = session.get("avatar", "default")
-                active_by_family[fam] = active_by_family.get(fam, 0) + 1
-        for card in model_cards:
-            card["active_sessions"] = active_by_family.get(card["id"], 0)
-
-        return redact_home({
-            "generated_at": now,
-            "summary": {
-                "active_sessions": active_count,
-                "sessions_today": len(today_sessions),
-                "tokens_today": total_today,
-                "input_today": today["input"],
-                "output_today": today["output"] + today["reasoning"],
-                "reasoning_today": today["reasoning"],
-                "cache_read_today": today["cache_read"],
-                "cache_write_today": today["cache_write"],
-                "cost_today": round(today["cost"], 4),
-                "models": model_cards,
-            },
-            "sessions": sessions,
-        })
+        return today, today_sessions, model_stats, sessions
     finally:
         con.close()
+
+
+def build_status() -> dict:
+    now = now_ms()
+    today_start = int(
+        datetime.now()
+        .replace(hour=0, minute=0, second=0, microsecond=0)
+        .timestamp()
+        * 1000
+    )
+    tracker_errors = {}
+    snapshot = None
+    if "opencode" not in DISABLED:
+        try:
+            Path(DB_PATH).stat()
+            snapshot = opencode_snapshot(now, today_start)
+        except FileNotFoundError:
+            pass
+        except Exception as exc:
+            tracker_errors["opencode"] = str(exc) or type(exc).__name__
+    today, today_sessions, model_stats, sessions = snapshot or empty_snapshot()
+
+    for family, tracker in (("claude", CLAUDE_CODE), ("codex", CODEX_CLI)):
+        if family in DISABLED:
+            continue
+        try:
+            snapshot = tracker.snapshot(now, today_start)
+        except Exception as exc:
+            tracker_errors[family] = str(exc) or type(exc).__name__
+            continue
+        for key, value in snapshot["stats"].items():
+            model_stats[family][key] += value
+            if key != "calls":
+                today[key] += value
+        today_sessions |= snapshot["today_sessions"]
+        sessions.extend(snapshot["sessions"])
+
+    total_today = sum(today[k] for k in ("input", "output", "reasoning", "cache_read", "cache_write"))
+    model_cards = []
+    for key, label in (("deepseek", "DeepSeek"), ("claude", "Claude"), ("codex", "Codex")):
+        stat = model_stats[key]
+        stat["name"] = label
+        stat["tokens"] = sum(stat[k] for k in ("input", "output", "reasoning", "cache_read", "cache_write"))
+        stat["cost"] = round(stat["cost"], 4)
+        model_cards.append(stat)
+
+    sessions.sort(key=lambda x: (x["status"] == "working", x["updated_at"]), reverse=True)
+    sessions = sessions[:12]
+    active_count = sum(1 for x in sessions if x["status"] == "working")
+
+    active_by_family = {}
+    for session in sessions:
+        if session["status"] == "working":
+            fam = session.get("avatar", "default")
+            active_by_family[fam] = active_by_family.get(fam, 0) + 1
+    for card in model_cards:
+        card["active_sessions"] = active_by_family.get(card["id"], 0)
+
+    payload = {
+        "generated_at": now,
+        "summary": {
+            "active_sessions": active_count,
+            "sessions_today": len(today_sessions),
+            "tokens_today": total_today,
+            "input_today": today["input"],
+            "output_today": today["output"] + today["reasoning"],
+            "reasoning_today": today["reasoning"],
+            "cache_read_today": today["cache_read"],
+            "cache_write_today": today["cache_write"],
+            "cost_today": round(today["cost"], 4),
+            "models": model_cards,
+        },
+        "sessions": sessions,
+    }
+    if tracker_errors:
+        payload["tracker_errors"] = tracker_errors
+    return redact_home(payload)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -426,7 +449,7 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 payload = json.dumps(build_status(), separators=(",", ":")).encode()
                 self._send(200, payload, "application/json; charset=utf-8")
-            except Exception as exc:  # report DB errors as JSON for the UI
+            except Exception as exc:  # report status errors as JSON for the UI
                 payload = json.dumps({"error": str(exc)}).encode()
                 self._send(500, payload, "application/json; charset=utf-8")
             return
@@ -474,9 +497,6 @@ def main():
     bind = BIND
     if bind in ("", "auto"):
         bind = local_ip_for_default_route() or "127.0.0.1"
-    if not os.path.exists(DB_PATH):
-        print(f"error: OpenCode database not found at {DB_PATH}", file=sys.stderr)
-        return 1
     server = ThreadingHTTPServer((bind, PORT), Handler)
     server.daemon_threads = True
     print(f"LLM monitor listening on http://{bind}:{PORT} (db: {DB_PATH})", flush=True)
